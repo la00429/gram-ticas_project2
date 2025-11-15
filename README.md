@@ -12,6 +12,7 @@ Este proyecto implementa un analizador sintáctico completo para gramáticas for
 - ✅ **Visualización de árboles**: Exportación a formato DOT (Graphviz) y visualización textual
 - ✅ **Persistencia**: Guardar y cargar gramáticas en formato JSON
 - ✅ **CLI completa**: Interfaz de línea de comandos para todas las funcionalidades
+- ✅ **Interfaz Gráfica Web**: Interfaz moderna y atractiva desarrollada con Streamlit
 
 ## Requisitos
 
@@ -64,6 +65,47 @@ pip install -r requirements.txt
 ```
 
 ## Uso
+
+### Interfaz Gráfica Web (Recomendado)
+
+La forma más fácil de usar el proyecto es a través de la interfaz web interactiva:
+
+```bash
+# Instalar dependencias (si no lo has hecho)
+pip install -r requirements.txt
+
+# Ejecutar la interfaz
+streamlit run app.py
+```
+
+O usar los scripts incluidos:
+
+**Windows:**
+```bash
+run_app.bat
+```
+
+**Linux/macOS:**
+```bash
+chmod +x run_app.sh
+./run_app.sh
+```
+
+La interfaz web incluye:
+- **Inicio**: Información general y estado de la gramática
+- **Cargar Gramática**: Cargar desde archivo, crear manualmente o desde JSON
+- **Parsear Cadena**: Verificar si una cadena es válida con visualización del árbol
+- **Generar Cadenas**: Generar automáticamente las primeras N cadenas válidas
+- **Visualizar Árbol**: Visualización interactiva de árboles de derivación
+- **Exportar**: Descargar gramáticas y resultados
+
+**Características de la interfaz:**
+- Diseño moderno y profesional con colores personalizados
+- Interfaz responsive que se adapta a diferentes tamaños de pantalla
+- Visualización interactiva de árboles de derivación con Graphviz
+- Métricas y estadísticas en tiempo real
+- Descarga de resultados (DOT, JSON, texto)
+- Fácil de usar con navegación intuitiva
 
 ### Interfaz de Línea de Comandos (CLI)
 
