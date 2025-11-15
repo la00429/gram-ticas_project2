@@ -1,0 +1,14 @@
+{
+  "type": 2,
+  "N": ["S"],
+  "T": ["a", "b"],
+  "S": "S",
+  "P": [
+    {"left": "S", "right": ["a", "S", "a"]},
+    {"left": "S", "right": ["b", "S", "b"]},
+    {"left": "S", "right": ["a"]},
+    {"left": "S", "right": ["b"]},
+    {"left": "S", "right": ["ε"]}
+  ]
+}
+

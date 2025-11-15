@@ -1,0 +1,13 @@
+{
+  "type": 3,
+  "N": ["S", "A"],
+  "T": ["a", "b"],
+  "S": "S",
+  "P": [
+    {"left": "S", "right": ["a", "S"]},
+    {"left": "S", "right": ["a", "A"]},
+    {"left": "A", "right": ["b", "A"]},
+    {"left": "A", "right": ["b"]}
+  ]
+}
+
