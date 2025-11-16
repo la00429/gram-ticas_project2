@@ -101,7 +101,10 @@ class EarleyParser:
                 changed = False
                 items_to_add = set()
                 
-                for item in self.chart[i]:
+                # Crear una copia de la lista para evitar modificar durante la iteración
+                items_to_process = list(self.chart[i])
+                
+                for item in items_to_process:
                     if item.is_complete():
                         # COMPLETE: si el item está completo, buscar items que esperaban este símbolo
                         changed |= self._complete(item, i)
@@ -165,8 +168,11 @@ class EarleyParser:
         """COMPLETE: busca items que esperaban este símbolo y los avanza"""
         changed = False
         
+        # Crear una copia para evitar modificar durante la iteración
+        items_to_check = list(self.chart[item.start_pos])
+        
         # Buscar en chart[start_pos] items que esperan item.left
-        for prev_item in self.chart[item.start_pos]:
+        for prev_item in items_to_check:
             if (not prev_item.is_complete() and 
                 prev_item.next_symbol() == item.left):
                 new_item = EarleyItem(
@@ -185,73 +191,219 @@ class EarleyParser:
     
     def _reconstruct_tree(self, item: EarleyItem, end_pos: int) -> ParseTree:
         """
-        Reconstruye el árbol de derivación desde los backpointers.
-        Si hay ambigüedad, retorna la primera derivación encontrada.
+        Reconstruye el árbol de derivación de manera correcta.
+        Usa los backpointers guardados durante el parsing para reconstruir la derivación.
         """
-        # Si el item es completo y empezó en start_pos, necesitamos reconstruir
-        # recursivamente los hijos
-        
-        # Caso base: item que deriva directamente un terminal o ε
-        if item.start_pos == end_pos:
-            # Producción vacía (ε)
-            return ParseTree(symbol=item.left, children=[])
-        
-        # Buscar cómo se completó este item
-        # Necesitamos encontrar la secuencia de items que llevaron a este
-        
-        # Estrategia simplificada: buscar items completos que terminan en end_pos
-        # y que fueron usados para completar este item
-        
-        # Para simplificar, vamos a reconstruir de manera recursiva
-        # Buscamos items en chart que fueron completados para formar este
-        
-        # Algoritmo más directo: recorrer hacia atrás desde el item final
-        return self._build_tree_recursive(item, item.start_pos, end_pos)
+        return self._build_tree_from_item(item, item.start_pos, end_pos)
     
-    def _build_tree_recursive(self, item: EarleyItem, start: int, end: int) -> ParseTree:
+    def _build_tree_from_item(self, item: EarleyItem, start: int, end: int) -> ParseTree:
         """
-        Construye el árbol recursivamente.
-        Busca en el chart los items que completaron cada símbolo del lado derecho.
-        """
-        if start == end:
-            # Caso base: producción ε
-            return ParseTree(symbol=item.left, children=[])
+        Construye el árbol recursivamente desde un item de Earley.
         
-        # Si el item tiene right vacío, es ε
-        if not item.right:
+        CRÍTICO: El árbol DEBE mostrar TODOS los símbolos del lado derecho de la producción.
+        Si la producción es A -> B C D, el árbol debe mostrar A con tres hijos: B, C, D.
+        
+        Ejemplo: Si tenemos S -> bSb:
+        - item.right = ["b", "S", "b"]
+        - El árbol debe mostrar S con tres hijos: [b, árbol_de_S, b]
+        
+        Args:
+            item: Item de Earley completo que representa una producción A -> α
+            start: Posición inicial en la cadena donde empieza este item
+            end: Posición final en la cadena donde termina este item
+        
+        Returns:
+            Árbol de derivación con A como raíz y todos los símbolos de α como hijos
+        """
+        # Caso base: producción ε o item que no consume nada
+        if start == end or not item.right:
             return ParseTree(symbol=item.left, children=[])
         
         children = []
         current_pos = start
         
-        # Reconstruir basándose en los símbolos del lado derecho
-        for symbol in item.right:
+        # CRÍTICO: Iterar sobre TODOS los símbolos del lado derecho de la producción
+        # item.right contiene TODOS los símbolos de la producción
+        # Debemos mostrar TODOS los símbolos, no solo algunos
+        
+        for idx, symbol in enumerate(item.right):
             if symbol in self.grammar.T:
-                # Terminal: crear nodo hoja
+                # Terminal: crear nodo hoja directamente
                 children.append(ParseTree(symbol=symbol, children=[]))
                 current_pos += 1
             else:
-                # No terminal: buscar item completo que derive este símbolo
-                # Buscar en el chart desde current_pos hasta end
-                found = False
-                for check_pos in range(current_pos, end + 1):
-                    for check_item in self.chart[check_pos]:
+                # No terminal: buscar el item completo que deriva este símbolo
+                # ESTRATEGIA: Construir recursivamente desde el final hacia atrás
+                # Para "bab" con S -> bSb: necesitamos encontrar el S que consume 'a' (posición 1-2)
+                
+                # Calcular cuántos terminales quedan después de este símbolo
+                remaining_symbols = item.right[idx + 1:]
+                remaining_terminals = sum(1 for s in remaining_symbols if s in self.grammar.T)
+                
+                # El símbolo debe terminar en end - remaining_terminals
+                # porque los terminales restantes consumen esas posiciones
+                expected_end = end - remaining_terminals
+                
+                # Buscar el item que derive este símbolo
+                child_item = None
+                child_end_pos = None
+                
+                # Buscar primero en la posición esperada (más probable)
+                if expected_end >= current_pos and expected_end <= end:
+                    items_to_check = list(self.chart[expected_end])
+                    for check_item in items_to_check:
                         if (check_item.left == symbol and 
                             check_item.is_complete() and 
                             check_item.start_pos == current_pos):
-                            # Encontramos un item que deriva este símbolo
-                            child_tree = self._build_tree_recursive(check_item, current_pos, check_pos)
-                            children.append(child_tree)
-                            current_pos = check_pos
-                            found = True
+                            child_item = check_item
+                            child_end_pos = expected_end
                             break
-                    if found:
-                        break
                 
-                if not found:
-                    # Si no encontramos, puede ser que el símbolo no se expandió
-                    # (caso raro, pero creamos un nodo para mantener la estructura)
+                # Si no encontramos, buscar en todas las posiciones
+                # Priorizar el que está más cerca de la posición esperada
+                if child_item is None:
+                    best_item = None
+                    best_pos = None
+                    best_distance = float('inf')
+                    
+                    for check_pos in range(current_pos, end + 1):
+                        items_to_check = list(self.chart[check_pos])
+                        for check_item in items_to_check:
+                            if (check_item.left == symbol and 
+                                check_item.is_complete() and 
+                                check_item.start_pos == current_pos):
+                                distance = abs(check_pos - expected_end)
+                                if distance < best_distance:
+                                    best_item = check_item
+                                    best_pos = check_pos
+                                    best_distance = distance
+                                    # Si encontramos exactamente en la posición esperada, usar ese
+                                    if distance == 0:
+                                        child_item = check_item
+                                        child_end_pos = check_pos
+                                        break
+                        if child_item is not None:
+                            break
+                    
+                    # Si no encontramos en la posición exacta, usar el mejor candidato
+                    if child_item is None and best_item is not None:
+                        child_item = best_item
+                        child_end_pos = best_pos
+                
+                if child_item is not None and child_end_pos is not None:
+                    # Reconstruir recursivamente el subárbol
+                    # Esto mostrará cómo se expandió este no terminal con todos sus símbolos
+                    child_tree = self._build_tree_from_item(child_item, current_pos, child_end_pos)
+                    children.append(child_tree)
+                    current_pos = child_end_pos
+                else:
+                    # Fallback: crear nodo sin hijos
+                    # Esto puede pasar con producciones ε o errores en la reconstrucción
                     children.append(ParseTree(symbol=symbol, children=[]))
+                    current_pos += 1
         
+        # Retornar árbol: left como raíz, todos los símbolos de right como hijos
         return ParseTree(symbol=item.left, children=children)
+    
+    def _find_complete_item(self, symbol: str, start_pos: int, max_pos: int) -> Optional[EarleyItem]:
+        """
+        Busca exhaustivamente un item completo que derive el símbolo dado.
+        Retorna el item que representa la producción usada para expandir este símbolo.
+        """
+        # Buscar en todas las posiciones desde start_pos hasta max_pos
+        # Preferir el item que termina más temprano (leftmost derivation)
+        best_item = None
+        best_pos = max_pos + 1
+        
+        for check_pos in range(start_pos, max_pos + 1):
+            items_to_check = list(self.chart[check_pos])
+            for check_item in items_to_check:
+                if (check_item.left == symbol and 
+                    check_item.is_complete() and 
+                    check_item.start_pos == start_pos):
+                    # Encontramos un candidato
+                    # Preferir el que termina más temprano (leftmost derivation)
+                    if check_pos < best_pos:
+                        best_item = check_item
+                        best_pos = check_pos
+        
+        return best_item
+    
+    def _find_item_end_position(self, item: EarleyItem, start_pos: int, max_pos: int) -> Optional[int]:
+        """
+        Encuentra la posición final donde termina un item completo.
+        Un item completo que empieza en start_pos y consume k terminales termina en start_pos + k.
+        """
+        # Buscar el item exacto primero
+        for check_pos in range(start_pos, max_pos + 1):
+            items_to_check = list(self.chart[check_pos])
+            for check_item in items_to_check:
+                if (check_item == item and check_item.is_complete()):
+                    return check_pos
+        
+        # Buscar por características: mismo left, completo, mismo start_pos, mismo right
+        for check_pos in range(start_pos, max_pos + 1):
+            items_to_check = list(self.chart[check_pos])
+            for check_item in items_to_check:
+                if (check_item.left == item.left and
+                    check_item.is_complete() and
+                    check_item.start_pos == start_pos and
+                    check_item.right == item.right):
+                    return check_pos
+        
+        # Calcular posición basándose en terminales consumidos
+        # Contar cuántos terminales hay en el lado derecho
+        terminal_count = sum(1 for s in item.right if s in self.grammar.T)
+        estimated_end = start_pos + terminal_count
+        
+        # Verificar si hay un item completo en esa posición
+        if estimated_end <= max_pos:
+            items_to_check = list(self.chart[estimated_end])
+            for check_item in items_to_check:
+                if (check_item.left == item.left and
+                    check_item.is_complete() and
+                    check_item.start_pos == start_pos):
+                    return estimated_end
+        
+        return None
+    
+    def _find_alternative_end_position(self, symbol: str, start_pos: int, max_pos: int) -> int:
+        """
+        Busca una posición alternativa donde podría terminar el símbolo.
+        """
+        # Buscar el item completo más temprano que derive este símbolo
+        for check_pos in range(start_pos, max_pos + 1):
+            items_to_check = list(self.chart[check_pos])
+            for check_item in items_to_check:
+                if (check_item.left == symbol and 
+                    check_item.is_complete() and 
+                    check_item.start_pos == start_pos):
+                    return check_pos
+        
+        # Si no encontramos nada, retornar start_pos + 1 como mínimo
+        return start_pos + 1
+    
+    def _exhaustive_search(self, symbol: str, start_pos: int, max_pos: int) -> Tuple[Optional[EarleyItem], int]:
+        """
+        Búsqueda exhaustiva de un item que derive el símbolo.
+        Retorna el item y su posición final.
+        """
+        best_item = None
+        best_end_pos = max_pos + 1
+        
+        # Buscar en todas las posiciones
+        for check_pos in range(start_pos, max_pos + 1):
+            items_to_check = list(self.chart[check_pos])
+            for check_item in items_to_check:
+                if (check_item.left == symbol and 
+                    check_item.is_complete() and 
+                    check_item.start_pos == start_pos):
+                    if check_pos < best_end_pos:
+                        best_item = check_item
+                        best_end_pos = check_pos
+        
+        if best_item is not None:
+            return (best_item, best_end_pos)
+        
+        return (None, start_pos)
 

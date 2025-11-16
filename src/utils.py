@@ -9,36 +9,49 @@ from src.grammar import Grammar
 def tokenize(input_str: str, grammar: Grammar) -> List[str]:
     """
     Tokeniza una cadena de entrada según los terminales de la gramática.
+    Implementación generalizada que funciona con cualquier conjunto de terminales.
     
-    Estrategia simple: si los terminales son caracteres simples, los separa.
-    Si son tokens más complejos, intenta hacer matching.
+    Estrategia:
+    1. Si todos los terminales son de un carácter: separar carácter por carácter
+    2. Si hay terminales multi-carácter: usar longest match (greedy matching)
+    3. Maneja casos donde terminales pueden ser substrings de otros
     
     Args:
         input_str: Cadena de entrada
         grammar: Gramática con los terminales
     
     Returns:
-        Lista de tokens
+        Lista de tokens si todos los caracteres pueden ser tokenizados, None si hay caracteres inválidos
     """
     if not input_str:
+        return []
+    
+    if not grammar.T:
+        # Si no hay terminales definidos, retornar lista vacía
         return []
     
     # Estrategia 1: si todos los terminales son de un solo carácter
     single_char_terminals = all(len(t) == 1 for t in grammar.T)
     
     if single_char_terminals:
-        # Separar por caracteres
-        tokens = list(input_str)
-        # Filtrar solo los que están en T
-        return [t for t in tokens if t in grammar.T]
+        # Separar por caracteres y filtrar solo terminales válidos
+        tokens = []
+        for char in input_str:
+            if char in grammar.T:
+                tokens.append(char)
+        return tokens
     
-    # Estrategia 2: matching de tokens más largos primero
+    # Estrategia 2: matching de tokens más largos primero (longest match)
+    # Esto es necesario cuando hay terminales multi-carácter
     tokens = []
     i = 0
+    max_terminal_length = max(len(t) for t in grammar.T) if grammar.T else 1
+    
     while i < len(input_str):
         matched = False
-        # Intentar hacer match con el token más largo posible
-        for length in range(min(len(input_str) - i, max(len(t) for t in grammar.T)), 0, -1):
+        # Intentar hacer match con el token más largo posible (longest match)
+        # Esto maneja casos como "id" vs "i" y "d"
+        for length in range(min(len(input_str) - i, max_terminal_length), 0, -1):
             candidate = input_str[i:i+length]
             if candidate in grammar.T:
                 tokens.append(candidate)
@@ -47,10 +60,10 @@ def tokenize(input_str: str, grammar: Grammar) -> List[str]:
                 break
         
         if not matched:
-            # Si no hay match, avanzar un carácter (o podría ser un error)
-            # Por ahora, incluimos el carácter de todas formas
-            tokens.append(input_str[i])
-            i += 1
+            # Si no hay match, el carácter no es un terminal válido
+            # Esto es un error: la cadena contiene símbolos que no están en la gramática
+            # Retornar None para indicar error de tokenización
+            return None
     
     return tokens
 

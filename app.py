@@ -7,6 +7,7 @@ import streamlit as st
 import json
 import tempfile
 import os
+import re
 from pathlib import Path
 from typing import Optional, List
 import graphviz
@@ -123,6 +124,91 @@ def create_grammar_from_json(json_str: str) -> Optional[Grammar]:
         return None
 
 
+def parse_production_right_side(alt: str, known_symbols: set) -> List[str]:
+    """
+    Parsea el lado derecho de una producción de manera generalizada.
+    
+    Estrategia:
+    1. Si hay espacios, separar por espacios
+    2. Si no hay espacios, usar los símbolos conocidos para hacer matching inteligente
+    3. Si un símbolo coincide con uno conocido, mantenerlo junto
+    4. Si no, intentar separar de manera inteligente
+    
+    Args:
+        alt: String con el lado derecho de la producción (ej: "E+T", "id", "a b c")
+        known_symbols: Set con todos los símbolos conocidos (terminales y no terminales)
+    
+    Returns:
+        Lista de símbolos parseados
+    """
+    alt = alt.strip()
+    
+    # Caso especial: epsilon
+    if alt == 'ε' or alt == '':
+        return ['ε']
+    
+    # Estrategia 1: Si hay espacios, separar por espacios
+    if ' ' in alt:
+        return [s.strip() for s in alt.split() if s.strip()]
+    
+    # Estrategia 2: Si no hay espacios, hacer parsing inteligente
+    # Primero, intentar encontrar símbolos conocidos en el string
+    result = []
+    i = 0
+    
+    while i < len(alt):
+        # Intentar encontrar el símbolo conocido más largo que empiece en la posición i
+        matched = False
+        longest_match = ""
+        longest_length = 0
+        
+        # Buscar todos los símbolos conocidos que podrían empezar en esta posición
+        for symbol in known_symbols:
+            if alt[i:].startswith(symbol):
+                if len(symbol) > longest_length:
+                    longest_match = symbol
+                    longest_length = len(symbol)
+                    matched = True
+        
+        if matched:
+            # Encontramos un símbolo conocido
+            result.append(longest_match)
+            i += longest_length
+        else:
+            # No encontramos un símbolo conocido, intentar separar de manera inteligente
+            # Buscar el siguiente carácter que podría ser el inicio de un símbolo conocido
+            # o un operador/símbolo especial
+            
+            # Intentar encontrar un identificador (letras y números)
+            if alt[i].isalnum() or alt[i] == '_':
+                # Es el inicio de un identificador, tomar hasta el final o hasta un símbolo especial
+                j = i
+                while j < len(alt) and (alt[j].isalnum() or alt[j] == '_'):
+                    j += 1
+                identifier = alt[i:j]
+                result.append(identifier)
+                i = j
+            else:
+                # Es un símbolo especial (operador, paréntesis, etc.)
+                # Tomar un carácter a la vez, pero intentar agrupar operadores comunes
+                char = alt[i]
+                
+                # Intentar agrupar operadores de dos caracteres comunes (==, !=, <=, >=, etc.)
+                if i + 1 < len(alt):
+                    two_char = alt[i:i+2]
+                    if two_char in known_symbols:
+                        result.append(two_char)
+                        i += 2
+                    else:
+                        result.append(char)
+                        i += 1
+                else:
+                    result.append(char)
+                    i += 1
+    
+    return result if result else [alt]
+
+
 def display_grammar_info(grammar: Grammar):
     """Muestra información de la gramática de forma atractiva"""
     st.markdown('<div class="grammar-display">', unsafe_allow_html=True)
@@ -208,52 +294,70 @@ def main():
     
     # Página: Inicio
     if page == "Inicio":
-        st.markdown("## Bienvenido al Analizador Sintáctico")
+        st.markdown("## Analizador Sintáctico (Parser) y Generador de Lenguajes")
+        st.markdown("### Gramáticas Tipo 2 y Tipo 3")
+        
+        st.markdown("""
+        Este proyecto implementa un sistema completo para el análisis sintáctico y generación de lenguajes 
+        formales basado en gramáticas de **Tipo 2 (Libres de Contexto - GLC)** y **Tipo 3 (Regulares)**.
+        """)
+        
+        st.markdown("---")
         
         col1, col2 = st.columns(2)
         
         with col1:
             st.markdown("""
-            ### Características
+            ### Funcionalidades Principales
             
-            - **Parser Tipo 3**: Gramáticas regulares usando autómatas finitos (NFA)
-            - **Parser Tipo 2**: Gramáticas libres de contexto usando algoritmo de Earley
-            - **Generador de Cadenas**: BFS para generar las primeras N cadenas válidas
-            - **Visualización**: Árboles de derivación en formato DOT y textual
-            - **Persistencia**: Guardar y cargar gramáticas en formato JSON
+            #### Analizador Sintáctico (Parser)
+            - **Parser Tipo 3**: Análisis de gramáticas regulares mediante autómatas finitos no deterministas (NFA)
+            - **Parser Tipo 2**: Análisis de gramáticas libres de contexto mediante algoritmo de Earley
+            - **Validación de cadenas**: Determina si una cadena pertenece al lenguaje definido por la gramática
+            - **Árboles de derivación**: Construcción y visualización de árboles de derivación completos
             
-            ### Inicio Rápido
-            
-            1. Ve a **"Cargar Gramática"** y selecciona un archivo JSON
-            2. Usa **"Parsear Cadena"** para verificar si una cadena es válida
-            3. Genera cadenas automáticamente con **"Generar Cadenas"**
-            4. Visualiza árboles de derivación en **"Visualizar Árbol"**
+            #### Generador de Lenguajes
+            - **Generación de cadenas**: Algoritmo BFS para generar las primeras N cadenas válidas del lenguaje
+            - **Prevención de loops**: Mecanismos para evitar bucles infinitos en la generación
             """)
         
         with col2:
             st.markdown("""
-            ### Ejemplos Incluidos
+            ### Características Técnicas
             
-            El proyecto incluye varios ejemplos de gramáticas:
+            - **Visualización**: Árboles de derivación en formato DOT (Graphviz) y textual
+            - **Persistencia**: Guardado y carga de gramáticas en formato JSON
+            - **Interfaz gráfica**: Aplicación web desarrollada con Streamlit
+            - **Validación robusta**: Verificación completa de la estructura de gramáticas
             
-            - `grammar_type2.json`: Expresiones aritméticas (GLC)
-            - `grammar_type2_palindrome.json`: Palíndromos (GLC)
-            - `grammar_type3.json`: Lenguaje regular a*b+
-            - `grammar_type3_simple.json`: Lenguaje regular a*
+            ### Tipos de Gramáticas Soportadas
             
-            ### Tecnologías
+            - **Tipo 2 (GLC)**: Gramáticas libres de contexto con soporte para:
+              - Recursión izquierda y derecha
+              - Producciones ε (epsilon)
+              - Gramáticas ambiguas
             
-            - **Python 3.10+**
-            - **Streamlit** para la interfaz web
-            - **Graphviz** para visualización de árboles
-            - **Algoritmo de Earley** para parsing GLC
-            - **NFA/DFA** para parsing regular
+            - **Tipo 3 (Regular)**: Gramáticas regulares con soporte para:
+              - Formas derechas e izquierdas
+              - Producciones ε
             """)
         
-        if st.session_state.grammar:
-            st.markdown("---")
-            st.markdown("### Gramática Actualmente Cargada")
-            display_grammar_info(st.session_state.grammar)
+        st.markdown("---")
+        
+        st.markdown("""
+        ### Inicio Rápido
+        
+        1. **Cargar Gramática**: Ve a la sección "Cargar Gramática" para cargar una gramática desde archivo JSON, 
+           crear una manualmente, o seleccionar un ejemplo incluido.
+        
+        2. **Parsear Cadena**: Usa "Parsear Cadena" para validar si una cadena pertenece a tu gramática y ver 
+           su árbol de derivación.
+        
+        3. **Generar Cadenas**: Utiliza "Generar Cadenas" para generar automáticamente las primeras N cadenas 
+           válidas del lenguaje definido por tu gramática.
+        
+        4. **Visualizar Árbol**: Explora la visualización de árboles de derivación en diferentes formatos.
+        """)
     
     # Página: Cargar Gramática
     elif page == "Cargar Gramática":
@@ -278,6 +382,13 @@ def main():
                     grammar = load_grammar_from_file(selected_example)
                     if grammar:
                         st.session_state.grammar = grammar
+                        # Limpiar los inputs cuando se carga una nueva gramática
+                        if 'parse_input' in st.session_state:
+                            del st.session_state.parse_input
+                        # Limpiar también el input de visualizar árbol
+                        for key in list(st.session_state.keys()):
+                            if key.startswith('tree_input_'):
+                                del st.session_state[key]
                         st.success(f"Gramática cargada desde {selected_example}")
             
             st.markdown("---")
@@ -286,16 +397,29 @@ def main():
             
             if uploaded_file is not None:
                 # Guardar temporalmente
-                with tempfile.NamedTemporaryFile(delete=False, suffix='.json', mode='w') as tmp_file:
+                with tempfile.NamedTemporaryFile(delete=False, suffix='.json', mode='w', encoding='utf-8') as tmp_file:
                     tmp_file.write(uploaded_file.read().decode('utf-8'))
                     tmp_path = tmp_file.name
                 
-                grammar = load_grammar_from_file(tmp_path)
-                if grammar:
-                    st.session_state.grammar = grammar
-                    st.success("Gramática cargada exitosamente")
-                
-                os.unlink(tmp_path)
+                try:
+                    grammar = load_grammar_from_file(tmp_path)
+                    if grammar:
+                        st.session_state.grammar = grammar
+                        # Limpiar los inputs cuando se carga una nueva gramática
+                        if 'parse_input' in st.session_state:
+                            del st.session_state.parse_input
+                        # Limpiar también el input de visualizar árbol
+                        for key in list(st.session_state.keys()):
+                            if key.startswith('tree_input_'):
+                                del st.session_state[key]
+                        st.success("Gramática cargada exitosamente")
+                finally:
+                    # Intentar eliminar el archivo temporal
+                    try:
+                        os.unlink(tmp_path)
+                    except (OSError, PermissionError):
+                        # Si no se puede eliminar, no es crítico
+                        pass
         
         with tab2:
             st.markdown("### Crear gramática manualmente")
@@ -335,6 +459,9 @@ def main():
             
             if st.button("Crear Gramática", key="create_grammar"):
                 try:
+                    # Crear conjunto de símbolos conocidos (terminales y no terminales)
+                    known_symbols = set(non_terminals) | set(terminals)
+                    
                     P = []
                     for line in productions_text.strip().split('\n'):
                         if '->' in line:
@@ -342,10 +469,8 @@ def main():
                             left = left.strip()
                             for alt in right.split('|'):
                                 alt = alt.strip()
-                                if alt == 'ε' or alt == '':
-                                    right_list = ['ε']
-                                else:
-                                    right_list = [s.strip() for s in alt.split() if s.strip()]
+                                # Usar función generalizada para parsear el lado derecho
+                                right_list = parse_production_right_side(alt, known_symbols)
                                 P.append(Production(left=left, right=right_list))
                     
                     grammar = Grammar(
@@ -357,6 +482,13 @@ def main():
                     )
                     
                     st.session_state.grammar = grammar
+                    # Limpiar los inputs cuando se crea una nueva gramática
+                    if 'parse_input' in st.session_state:
+                        del st.session_state.parse_input
+                    # Limpiar también el input de visualizar árbol
+                    for key in list(st.session_state.keys()):
+                        if key.startswith('tree_input_'):
+                            del st.session_state[key]
                     st.success("Gramática creada exitosamente")
                 except Exception as e:
                     st.error(f"Error al crear gramática: {e}")
@@ -374,30 +506,46 @@ def main():
                     grammar = create_grammar_from_json(json_text)
                     if grammar:
                         st.session_state.grammar = grammar
+                        # Limpiar los inputs cuando se carga una nueva gramática
+                        if 'parse_input' in st.session_state:
+                            del st.session_state.parse_input
+                        # Limpiar también el input de visualizar árbol
+                        for key in list(st.session_state.keys()):
+                            if key.startswith('tree_input_'):
+                                del st.session_state[key]
                         st.success("Gramática cargada desde JSON")
         
-        # Mostrar gramática cargada
-        if st.session_state.grammar:
-            st.markdown("---")
-            st.markdown("### Gramática Cargada")
-            display_grammar_info(st.session_state.grammar)
+        # No mostrar gramática cargada en el inicio (solo información general)
     
     # Página: Parsear Cadena
     elif page == "Parsear Cadena":
-        st.markdown("## Parsear Cadena")
+        st.markdown("## Parsear y Validar Cadena")
+        st.markdown("""
+        Esta sección permite validar si una cadena pertenece a la gramática cargada.
+        """)
+        st.markdown("---")
         
         if not st.session_state.grammar:
             st.warning("Por favor, carga una gramática primero en la sección 'Cargar Gramática'")
         else:
             grammar = st.session_state.grammar
             
+            # Mostrar información de la gramática que se está usando
+            st.info(f"**Gramática activa**: Tipo {grammar.type} | Símbolo inicial: {grammar.S} | Terminales: {', '.join(sorted(grammar.T))}")
+            
             col1, col2 = st.columns([2, 1])
             
             with col1:
+                # Usar una key única basada en la gramática para que se resetee cuando cambia
+                # Esto evita que se mantenga el valor anterior cuando se carga una nueva gramática
+                grammar_hash = hash((grammar.S, tuple(sorted(grammar.T)), len(grammar.P)))
+                input_key = f"parse_input_{grammar_hash}"
+                
                 input_string = st.text_input(
                     "Ingresa la cadena a parsear",
-                    value="id + id * id" if grammar.type == 2 else "aabbb",
-                    key="parse_input"
+                    value="",
+                    key=input_key,
+                    help=f"La cadena debe contener solo símbolos de: {', '.join(sorted(grammar.T))}"
                 )
             
             with col2:
@@ -414,8 +562,12 @@ def main():
                                 # Parser tipo 3
                                 accepted, _ = parse_type3(grammar, input_string)
                                 
+                                # Mostrar resultado de validación de manera clara
+                                st.markdown("### Resultado de la Validación")
+                                
                                 if accepted:
-                                    st.success(f"**Cadena ACEPTADA**: '{input_string}'")
+                                    st.success(f"**CADENA VÁLIDA**: '{input_string}' pertenece a la gramática")
+                                    st.info("La cadena fue aceptada porque puede ser derivada usando las producciones de la gramática regular.")
                                     
                                     # Mostrar NFA si es posible
                                     with st.expander("Información del NFA", expanded=False):
@@ -427,47 +579,90 @@ def main():
                                         except Exception as e:
                                             st.error(f"Error al construir NFA: {e}")
                                 else:
-                                    st.error(f"**Cadena RECHAZADA**: '{input_string}'")
+                                    st.error(f"**CADENA INVÁLIDA**: '{input_string}' NO pertenece a la gramática")
+                                    st.warning("La cadena fue rechazada porque no puede ser derivada usando las producciones de la gramática regular.")
+                                    
+                                    # Mostrar información útil para el usuario
+                                    with st.expander("¿Por qué fue rechazada?", expanded=False):
+                                        st.markdown("""
+                                        Posibles razones:
+                                        - La cadena no sigue las reglas de la gramática regular
+                                        - Faltan o sobran símbolos
+                                        - El orden de los símbolos no es válido
+                                        - Los símbolos usados no están en el alfabeto de la gramática
+                                        
+                                        **Sugerencia**: Revisa las producciones de la gramática y verifica que la cadena pueda ser generada aplicando esas reglas.
+                                        """)
                             
                             elif grammar.type == 2:
                                 # Parser tipo 2
                                 tokens = tokenize(input_string, grammar)
                                 
-                                if show_tokens:
-                                    st.info(f"Tokens: {tokens}")
-                                
-                                parser = EarleyParser(grammar)
-                                accepted, tree = parser.parse(tokens)
-                                
-                                if accepted:
-                                    st.success(f"**Cadena ACEPTADA**: '{input_string}'")
-                                    
-                                    if tree and show_tree:
-                                        st.markdown("### Árbol de Derivación")
-                                        
-                                        # Visualización con Graphviz
-                                        try:
-                                            graph = visualize_tree_dot(tree, grammar)
-                                            if graph:
-                                                st.graphviz_chart(graph.source)
-                                        except Exception as e:
-                                            st.warning(f"No se pudo renderizar el gráfico: {e}")
-                                        
-                                        # Visualización textual
-                                        with st.expander("Árbol en formato textual", expanded=False):
-                                            tree_text = tree_to_text(tree)
-                                            st.code(tree_text, language=None)
-                                        
-                                        # Descargar DOT
-                                        dot_content = tree_to_dot(tree)
-                                        st.download_button(
-                                            label="Descargar árbol (DOT)",
-                                            data=dot_content,
-                                            file_name="tree.dot",
-                                            mime="text/plain"
-                                        )
+                                # Validar que la tokenización fue exitosa
+                                if tokens is None:
+                                    st.error(f"**ERROR DE TOKENIZACIÓN**: La cadena '{input_string}' contiene símbolos que no están en el alfabeto de la gramática.")
+                                    st.warning(f"**Terminales válidos de la gramática**: {', '.join(sorted(grammar.T))}")
+                                    st.info("La cadena debe contener solo símbolos que estén definidos como terminales en la gramática.")
                                 else:
-                                    st.error(f"**Cadena RECHAZADA**: '{input_string}'")
+                                    if show_tokens:
+                                        st.info(f"Tokens: {tokens}")
+                                    
+                                    parser = EarleyParser(grammar)
+                                    accepted, tree = parser.parse(tokens)
+                                    
+                                    # Mostrar resultado de validación de manera clara
+                                    st.markdown("### Resultado de la Validación")
+                                    
+                                    if accepted:
+                                        st.success(f"**CADENA VÁLIDA**: '{input_string}' pertenece a la gramática")
+                                        st.info("La cadena fue aceptada porque puede ser derivada usando las producciones de la gramática.")
+                                        
+                                        if tree and show_tree:
+                                            st.markdown("### Árbol de Derivación")
+                                            
+                                            # Visualización con Graphviz
+                                            try:
+                                                graph = visualize_tree_dot(tree, grammar)
+                                                if graph:
+                                                    st.graphviz_chart(graph.source)
+                                            except Exception as e:
+                                                st.warning(f"No se pudo renderizar el gráfico: {e}")
+                                            
+                                            # Visualización textual
+                                            with st.expander("Árbol en formato textual", expanded=False):
+                                                tree_text = tree_to_text(tree)
+                                                st.text(tree_text)
+                                                st.download_button(
+                                                    label="Descargar árbol (texto)",
+                                                    data=tree_text,
+                                                    file_name="tree.txt",
+                                                    mime="text/plain",
+                                                    key="download_tree_text"
+                                                )
+                                            
+                                            # Descargar DOT
+                                            dot_content = tree_to_dot(tree)
+                                            st.download_button(
+                                                label="Descargar árbol (DOT)",
+                                                data=dot_content,
+                                                file_name="tree.dot",
+                                                mime="text/plain"
+                                            )
+                                    else:
+                                        st.error(f"**CADENA INVÁLIDA**: '{input_string}' NO pertenece a la gramática")
+                                        st.warning("La cadena fue rechazada porque no puede ser derivada usando las producciones de la gramática.")
+                                        
+                                        # Mostrar información útil para el usuario
+                                        with st.expander("¿Por qué fue rechazada?", expanded=False):
+                                            st.markdown("""
+                                            Posibles razones:
+                                            - La cadena no sigue las reglas de la gramática
+                                            - Faltan o sobran símbolos
+                                            - El orden de los símbolos no es válido
+                                            - Los símbolos usados no están en el alfabeto de la gramática
+                                            
+                                            **Sugerencia**: Revisa las producciones de la gramática y verifica que la cadena pueda ser generada aplicando esas reglas.
+                                            """)
                             
                         except Exception as e:
                             st.error(f"Error al parsear: {e}")
@@ -535,10 +730,19 @@ def main():
             st.warning("La visualización de árboles solo está disponible para gramáticas Tipo 2 (GLC)")
         else:
             grammar = st.session_state.grammar
+            
+            # Mostrar información de la gramática
+            st.info(f"**Gramática activa**: Tipo {grammar.type} | Símbolo inicial: {grammar.S} | Terminales: {', '.join(sorted(grammar.T))}")
+            
+            # Usar una key única basada en la gramática para que se resetee cuando cambia
+            grammar_hash = hash((grammar.S, tuple(sorted(grammar.T)), len(grammar.P)))
+            input_key = f"tree_input_{grammar_hash}"
+            
             input_string = st.text_input(
                 "Ingresa la cadena para generar el árbol",
-                value="id + id * id",
-                key="tree_input"
+                value="",
+                key=input_key,
+                help=f"La cadena debe contener solo símbolos de: {', '.join(sorted(grammar.T))}"
             )
             
             if st.button("Generar Árbol", type="primary", use_container_width=True):
@@ -548,39 +752,47 @@ def main():
                     with st.spinner("Generando árbol..."):
                         try:
                             tokens = tokenize(input_string, grammar)
-                            parser = EarleyParser(grammar)
-                            accepted, tree = parser.parse(tokens)
                             
-                            if accepted and tree:
-                                st.success(f"Árbol generado para: '{input_string}'")
-                                
-                                # Gráfico principal
-                                graph = visualize_tree_dot(tree, grammar)
-                                if graph:
-                                    st.graphviz_chart(graph.source)
-                                
-                                # Información adicional
-                                col1, col2 = st.columns(2)
-                                
-                                with col1:
-                                    st.markdown("### Representación Textual")
-                                    tree_text = tree_to_text(tree)
-                                    st.code(tree_text, language=None)
-                                
-                                with col2:
-                                    st.markdown("### Exportar")
-                                    dot_content = tree_to_dot(tree)
-                                    st.download_button(
-                                        label="Descargar DOT",
-                                        data=dot_content,
-                                        file_name="tree.dot",
-                                        mime="text/plain"
-                                    )
-                                    
-                                    st.caption("Usa Graphviz para convertir a PNG:")
-                                    st.code("dot -Tpng tree.dot -o tree.png", language="bash")
+                            # Validar que la tokenización fue exitosa
+                            if tokens is None:
+                                st.error(f"**ERROR DE TOKENIZACIÓN**: La cadena '{input_string}' contiene símbolos que no están en el alfabeto de la gramática.")
+                                st.warning(f"**Terminales válidos de la gramática**: {', '.join(sorted(grammar.T))}")
+                                st.info("La cadena debe contener solo símbolos que estén definidos como terminales en la gramática.")
                             else:
-                                st.error(f"La cadena '{input_string}' no es válida")
+                                parser = EarleyParser(grammar)
+                                accepted, tree = parser.parse(tokens)
+                                
+                                if accepted and tree:
+                                    st.success(f"Árbol generado para: '{input_string}'")
+                                    
+                                    # Gráfico principal
+                                    graph = visualize_tree_dot(tree, grammar)
+                                    if graph:
+                                        st.graphviz_chart(graph.source)
+                                    
+                                    # Información adicional
+                                    col1, col2 = st.columns(2)
+                                    
+                                    with col1:
+                                        st.markdown("### Representación Textual")
+                                        tree_text = tree_to_text(tree)
+                                        st.text(tree_text)
+                                    
+                                    with col2:
+                                        st.markdown("### Exportar")
+                                        dot_content = tree_to_dot(tree)
+                                        st.download_button(
+                                            label="Descargar DOT",
+                                            data=dot_content,
+                                            file_name="tree.dot",
+                                            mime="text/plain"
+                                        )
+                                        
+                                        st.caption("Usa Graphviz para convertir a PNG:")
+                                        st.code("dot -Tpng tree.dot -o tree.png", language="bash")
+                                else:
+                                    st.error(f"**CADENA INVÁLIDA**: '{input_string}' NO pertenece a la gramática")
+                                    st.warning("La cadena fue rechazada porque no puede ser derivada usando las producciones de la gramática.")
                         except Exception as e:
                             st.error(f"Error: {e}")
     
@@ -599,11 +811,22 @@ def main():
             st.markdown("### Descargar")
             
             # Exportar como JSON
-            with tempfile.NamedTemporaryFile(delete=False, suffix='.json', mode='w') as tmp_file:
+            with tempfile.NamedTemporaryFile(delete=False, suffix='.json', mode='w', encoding='utf-8') as tmp_file:
                 grammar.save_to_json(tmp_file.name)
-                with open(tmp_file.name, 'r') as f:
+                tmp_path = tmp_file.name
+            
+            # Leer el contenido después de cerrar el archivo
+            try:
+                with open(tmp_path, 'r', encoding='utf-8') as f:
                     json_content = f.read()
-                os.unlink(tmp_file.name)
+            finally:
+                # Intentar eliminar el archivo temporal
+                try:
+                    os.unlink(tmp_path)
+                except (OSError, PermissionError):
+                    # Si no se puede eliminar (Windows a veces mantiene el archivo abierto),
+                    # no es crítico, se eliminará más tarde
+                    pass
             
             st.download_button(
                 label="Descargar Gramática (JSON)",

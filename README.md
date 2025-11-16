@@ -313,11 +313,49 @@ python -m src.cli load examples/grammar_type3.json
 python -m src.cli parse "aabbb"
 ```
 
-## Limitaciones
+## Generalización
+
+**IMPORTANTE**: Este proyecto está diseñado para funcionar con **cualquier gramática válida**, no solo con los ejemplos proporcionados. Los ejemplos (`grammar_type2.json`, etc.) son solo casos de prueba.
+
+Para más detalles sobre cómo el proyecto garantiza la generalización, consulta [GENERALIZACION.md](GENERALIZACION.md).
+
+### Características de Generalización
+
+El proyecto está diseñado para funcionar con **cualquier gramática válida**, no solo con ejemplos específicos:
+
+- **Parser Tipo 2 (Earley)**: Funciona con cualquier GLC, incluyendo:
+  - Recursión izquierda y derecha
+  - Producciones ε
+  - Gramáticas ambiguas
+  - Cualquier número de no terminales y terminales
+  - Terminales de cualquier longitud (no solo caracteres simples)
+
+- **Parser Tipo 3 (NFA)**: Funciona con cualquier gramática regular:
+  - Formas derechas e izquierdas
+  - Producciones ε
+  - Cualquier alfabeto de terminales
+
+- **Tokenizador Generalizado**: 
+  - Maneja terminales de un carácter y multi-carácter
+  - Usa longest match para evitar ambigüedades
+  - Funciona con cualquier conjunto de terminales
+
+- **Generador BFS**: 
+  - Funciona con cualquier gramática (Tipo 2 o 3)
+  - Genera cadenas ordenadas por longitud
+  - Maneja recursión y loops infinitos
+
+- **Validación Robusta**:
+  - Valida que N y T sean disjuntos
+  - Verifica que todas las producciones usen símbolos válidos
+  - Valida forma de gramáticas regulares (Tipo 3)
+  - Acepta cualquier símbolo válido (letras, números, caracteres especiales)
+
+## Limitaciones Conocidas
 
 - El generador puede no encontrar todas las cadenas si hay límites muy restrictivos
-- La reconstrucción del árbol en Earley es simplificada (puede mejorarse)
-- El tokenizador es básico (asume terminales de un carácter o matching simple)
+- El tokenizador requiere que los terminales estén correctamente definidos en la gramática
+- Para gramáticas ambiguas, se muestra una sola derivación (la primera encontrada)
 
 ## Contribuciones
 

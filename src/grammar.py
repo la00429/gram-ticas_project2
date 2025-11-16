@@ -99,7 +99,7 @@ class Grammar:
                     current_is_left = True
                 elif nt_pos == len(prod.right) - 1:
                     # Derecha: aB
-                    current_is_right = True
+                    current_is_left = False
                 else:
                     raise ValueError(f"Producción {prod} no es regular: no terminal en posición intermedia")
                 
