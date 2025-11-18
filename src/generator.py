@@ -19,7 +19,7 @@ def generate_strings(grammar: Grammar, count: int = 10, max_len: int = 20, max_e
         max_expansions: Número máximo de expansiones para evitar loops infinitos
     
     Returns:
-        Lista de cadenas (strings) generadas
+        Lista de cadenas (strings) generadas, ordenadas por longitud y alfabéticamente
     """
     results: List[str] = []
     queue: Deque[List[str]] = deque()
@@ -83,10 +83,12 @@ def generate_strings(grammar: Grammar, count: int = 10, max_len: int = 20, max_e
                         seen.add(key)
                         queue.append(new_seq)
     
+    # Ordenar resultados: primero por longitud, luego alfabéticamente
+    results.sort(key=lambda x: (len(x), x))
+    
     return results
 
 
 def count_terminals(seq: List[str], grammar: Grammar) -> int:
     """Cuenta el número de terminales en una secuencia"""
     return sum(1 for s in seq if s in grammar.T)
-

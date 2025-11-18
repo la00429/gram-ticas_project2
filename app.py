@@ -382,6 +382,7 @@ def main():
                     grammar = load_grammar_from_file(selected_example)
                     if grammar:
                         st.session_state.grammar = grammar
+                        st.session_state.last_grammar_source = 'file'
                         # Limpiar los inputs cuando se carga una nueva gramática
                         if 'parse_input' in st.session_state:
                             del st.session_state.parse_input
@@ -405,6 +406,7 @@ def main():
                     grammar = load_grammar_from_file(tmp_path)
                     if grammar:
                         st.session_state.grammar = grammar
+                        st.session_state.last_grammar_source = 'file'
                         # Limpiar los inputs cuando se carga una nueva gramática
                         if 'parse_input' in st.session_state:
                             del st.session_state.parse_input
@@ -425,24 +427,46 @@ def main():
             st.markdown("### Crear gramática manualmente")
             st.info("Esta funcionalidad permite crear una gramática paso a paso")
             
+            # Detectar si hay una gramática cargada desde otra pestaña
+            # Si la hay, limpiar los campos del formulario manual
+            if 'last_grammar_source' not in st.session_state:
+                st.session_state.last_grammar_source = None
+            
+            # Si la gramática actual fue cargada desde archivo/JSON (no desde este formulario)
+            # resetear los valores por defecto
+            current_grammar_id = id(st.session_state.grammar) if st.session_state.grammar else None
+            
+            # Valores por defecto (vacíos si hay gramática cargada desde otra fuente)
+            if st.session_state.grammar and st.session_state.last_grammar_source != 'manual':
+                default_nt = ""
+                default_t = ""
+                default_prods = ""
+            else:
+                default_nt = "S"
+                default_t = ""
+                default_prods = ""
+            
             grammar_type = st.selectbox("Tipo de gramática", [2, 3], 
-                                       format_func=lambda x: f"Tipo {x} ({'GLC' if x == 2 else 'Regular'})")
+                                       format_func=lambda x: f"Tipo {x} ({'GLC' if x == 2 else 'Regular'})",
+                                       key="grammar_type_select")
             
             col1, col2 = st.columns(2)
             
             with col1:
                 st.markdown("#### No Terminales")
                 nt_input = st.text_input("Ingresa no terminales separados por comas", 
-                                        value="S,E,T,F", key="nt_input")
+                                        value=default_nt, key="nt_input")
                 non_terminals = [nt.strip() for nt in nt_input.split(",") if nt.strip()]
-                st.write(f"No terminales: {non_terminals}")
+                if non_terminals:
+                    st.write(f"No terminales: {non_terminals}")
             
             with col2:
                 st.markdown("#### Terminales")
                 t_input = st.text_input("Ingresa terminales separados por comas", 
-                                       value="+,*,(,),id", key="t_input")
+                                       value=default_t, key="t_input")
                 terminals = [t.strip() for t in t_input.split(",") if t.strip()]
-                st.write(f"Terminales: {terminals}")
+                if terminals:
+                    st.write(f"Terminales: {terminals}")
             
             start_symbol = st.selectbox("Símbolo inicial", non_terminals if non_terminals else ["S"], 
                                         key="start_symbol")
@@ -452,7 +476,7 @@ def main():
             
             productions_text = st.text_area(
                 "Ingresa las producciones",
-                value="S -> E\nE -> E+T | T\nT -> T*F | F\nF -> (E) | id",
+                value=default_prods,
                 height=150,
                 key="prods_text"
             )
@@ -482,14 +506,17 @@ def main():
                     )
                     
                     st.session_state.grammar = grammar
-                    # Limpiar los inputs cuando se crea una nueva gramática
+                    st.session_state.last_grammar_source = 'manual'  # Marcar que vino del formulario manual
+                    
+                    # Limpiar los inputs de otras páginas
                     if 'parse_input' in st.session_state:
                         del st.session_state.parse_input
-                    # Limpiar también el input de visualizar árbol
                     for key in list(st.session_state.keys()):
                         if key.startswith('tree_input_'):
                             del st.session_state[key]
+                    
                     st.success("Gramática creada exitosamente")
+                    st.rerun()  # Forzar recarga para mostrar campos vacíos
                 except Exception as e:
                     st.error(f"Error al crear gramática: {e}")
         
@@ -506,6 +533,7 @@ def main():
                     grammar = create_grammar_from_json(json_text)
                     if grammar:
                         st.session_state.grammar = grammar
+                        st.session_state.last_grammar_source = 'file'
                         # Limpiar los inputs cuando se carga una nueva gramática
                         if 'parse_input' in st.session_state:
                             del st.session_state.parse_input
@@ -531,8 +559,45 @@ def main():
             grammar = st.session_state.grammar
             
             # Mostrar información de la gramática que se está usando
-            st.info(f"**Gramática activa**: Tipo {grammar.type} | Símbolo inicial: {grammar.S} | Terminales: {', '.join(sorted(grammar.T))}")
-            
+            #st.info(f"**Gramática activa**: Tipo {grammar.type} | Símbolo inicial: {grammar.S} | Terminales: {', '.join(sorted(grammar.T))}")
+            # Mostrar información de la gramática que se está usando
+            st.markdown("### Gramática Activa")
+
+            # Información básica en columnas
+            col_info1, col_info2, col_info3 = st.columns(3)
+
+            with col_info1:
+                st.info(f"**Tipo**: {grammar.type} ({'GLC' if grammar.type == 2 else 'Regular'})")
+
+            with col_info2:
+                st.info(f"**Símbolo inicial**: {grammar.S}")
+
+            with col_info3:
+                st.info(f"**Terminales**: {', '.join(sorted(grammar.T))}")
+
+            # Mostrar producciones agrupadas por símbolo
+            st.markdown("#### Producciones")
+
+            # Agrupar producciones por símbolo no terminal
+            productions_by_symbol = {}
+            for prod in grammar.P:
+                if prod.left not in productions_by_symbol:
+                    productions_by_symbol[prod.left] = []
+                right_str = ''.join(prod.right) if prod.right and prod.right != ['ε'] else 'ε'
+                productions_by_symbol[prod.left].append(right_str)
+
+            # Construir string con todas las producciones
+            prods_list = []
+            for i, symbol in enumerate(sorted(productions_by_symbol.keys()), 1):
+                alternatives = ' | '.join(productions_by_symbol[symbol])
+                prods_list.append(f"{i}. **{symbol}** → {alternatives}")
+
+            # Mostrar en un info box con separador más visible
+            productions_text = " &nbsp;&nbsp;-&nbsp;&nbsp; ".join(prods_list)
+            st.info(productions_text)
+
+            st.markdown("---")
+
             col1, col2 = st.columns([2, 1])
             
             with col1:
@@ -732,8 +797,43 @@ def main():
             grammar = st.session_state.grammar
             
             # Mostrar información de la gramática
-            st.info(f"**Gramática activa**: Tipo {grammar.type} | Símbolo inicial: {grammar.S} | Terminales: {', '.join(sorted(grammar.T))}")
-            
+            #st.info(f"**Gramática activa**: Tipo {grammar.type} | Símbolo inicial: {grammar.S} | Terminales: {', '.join(sorted(grammar.T))}")
+            st.markdown("### Gramática Activa")
+
+            # Información básica en columnas
+            col_info1, col_info2, col_info3 = st.columns(3)
+
+            with col_info1:
+                st.info(f"**Tipo**: {grammar.type} ({'GLC' if grammar.type == 2 else 'Regular'})")
+
+            with col_info2:
+                st.info(f"**Símbolo inicial**: {grammar.S}")
+
+            with col_info3:
+                st.info(f"**Terminales**: {', '.join(sorted(grammar.T))}")
+
+            # Mostrar producciones agrupadas por símbolo
+            st.markdown("#### Producciones")
+
+            # Agrupar producciones por símbolo no terminal
+            productions_by_symbol = {}
+            for prod in grammar.P:
+                if prod.left not in productions_by_symbol:
+                    productions_by_symbol[prod.left] = []
+                right_str = ''.join(prod.right) if prod.right and prod.right != ['ε'] else 'ε'
+                productions_by_symbol[prod.left].append(right_str)
+
+            # Construir string con todas las producciones
+            prods_list = []
+            for i, symbol in enumerate(sorted(productions_by_symbol.keys()), 1):
+                alternatives = ' | '.join(productions_by_symbol[symbol])
+                prods_list.append(f"{i}. **{symbol}** → {alternatives}")
+
+            # Mostrar en un info box con separador más visible
+            productions_text = " &nbsp;&nbsp;-&nbsp;&nbsp; ".join(prods_list)
+            st.info(productions_text)
+
+            st.markdown("---")
             # Usar una key única basada en la gramática para que se resetee cuando cambia
             grammar_hash = hash((grammar.S, tuple(sorted(grammar.T)), len(grammar.P)))
             input_key = f"tree_input_{grammar_hash}"

@@ -78,7 +78,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-O usar los scripts incluidos:
+O usar los scripts incluidos(recomendado):
 
 **Windows:**
 ```bash

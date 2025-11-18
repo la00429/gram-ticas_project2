@@ -1,4 +1,3 @@
 #!/bin/bash
 echo "Iniciando interfaz grafica..."
-streamlit run app.py
-
+(sleep 1 && python -m webbrowser -t "http://localhost:8501" &) && streamlit run app.py --server.headless=true
